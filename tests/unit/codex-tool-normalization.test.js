@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { CodexExecutor } from "../../open-sse/executors/codex.js";
-import { stripCodexUnsupportedPatterns } from "../../open-sse/utils/codexToolSchema.js";
+import {
+  MAX_PATTERN_CHARS_PER_REQUEST,
+  hasUnsupportedRegexSyntax,
+  stripCodexUnsupportedPatterns,
+} from "../../open-sse/utils/codexToolSchema.js";
 
 function normalizeTools(tools) {
   const executor = new CodexExecutor();
@@ -268,5 +272,76 @@ describe("CodexExecutor tool normalization", () => {
         format: { type: "grammar", syntax: "lark", definition: "start: /.+/" },
       },
     ]);
+  });
+
+  it("strips regex syntax Codex cannot compile and keeps the syntax it accepts", () => {
+    const rejected = [
+      "^(?=.*x)[a-z]+$",   // look-ahead
+      "^(?<=@)[a-z]+$",   // look-behind
+      "^(\\w+)\\1$",      // backreference
+      "^(?<n>a)\\k<n>$",  // named backreference
+      "(?>a+)b",          // atomic group
+      "(?#note)abc",      // comment group
+      "\\Kword",          // \K
+      "abc\\",            // dangling escape
+    ];
+    const accepted = [
+      "^[a-z]+$",         // plain
+      "(?i)^[a-z]+$",     // inline flag
+      "(?P<x>[a-z]+)",    // named group
+      "(?<x>[a-z]+)",     // named group, modern form
+      "a*+",              // possessive quantifier
+      "^\\\\1$",          // escaped backslash then "1", not a reference
+      "\\d+\\w+",         // ordinary escapes
+    ];
+    const stats = { removed: 0 };
+
+    for (const pattern of rejected) {
+      expect(hasUnsupportedRegexSyntax(pattern), pattern).toBe(true);
+      const cleaned = stripCodexUnsupportedPatterns({ type: "string", pattern }, stats);
+      expect(cleaned.pattern, pattern).toBeUndefined();
+    }
+    for (const pattern of accepted) {
+      expect(hasUnsupportedRegexSyntax(pattern), pattern).toBe(false);
+      const cleaned = stripCodexUnsupportedPatterns({ type: "string", pattern }, stats);
+      expect(cleaned.pattern, pattern).toBe(pattern);
+    }
+    expect(stats.removed).toBe(rejected.length);
+  });
+
+  it("enforces one shared pattern budget across every tool of a request", () => {
+    const pattern = `^[a-z]${"a".repeat(480)}$`;
+    const tools = [];
+    for (let i = 0; i < 300; i++) {
+      tools.push({
+        type: "function",
+        name: `t${i}`,
+        parameters: {
+          type: "object",
+          properties: { v: { type: "string", pattern } },
+        },
+      });
+    }
+
+    // One stats object for the whole body, exactly as the Codex executor does.
+    const stats = { removed: 0 };
+    const cleaned = tools.map((tool) => stripCodexUnsupportedPatterns(tool.parameters, stats));
+    const kept = cleaned.filter((params) => params.properties.v.pattern).length;
+
+    expect(kept).toBeGreaterThan(0);
+    expect(kept).toBeLessThan(tools.length);
+    expect(stats.patternChars).toBeLessThanOrEqual(MAX_PATTERN_CHARS_PER_REQUEST);
+    expect(stats.patternChars + pattern.length).toBeGreaterThan(MAX_PATTERN_CHARS_PER_REQUEST);
+    expect(stats.removed).toBe(tools.length - kept);
+
+    // The budget is per request: a fresh body keeps its patterns again, and the
+    // caller's original schemas are untouched (copy-on-write).
+    const fresh = { removed: 0 };
+    expect(stripCodexUnsupportedPatterns(tools[0].parameters, fresh).properties.v.pattern).toBe(pattern);
+    expect(tools[0].parameters.properties.v.pattern).toBe(pattern);
+
+    // The executor path must survive the same load without throwing.
+    const normalized = normalizeTools(tools);
+    expect(normalized).toHaveLength(tools.length);
   });
 });

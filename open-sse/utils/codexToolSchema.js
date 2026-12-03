@@ -20,6 +20,17 @@
 // path, strip Unicode-property `pattern` strings and the unsupported keywords
 // `uniqueItems` and `not`. Walk `properties`, `$defs`, and `definitions` as
 // schema maps, not as keyword objects. Preserve `default` and `enum` verbatim.
+//
+// Codex additionally rejects two more classes of `pattern`:
+//
+//   1. Syntax its regex engine cannot compile (400 `regex parse error`):
+//      look-around, backreferences, atomic groups, comment groups and `\K`.
+//   2. Cumulative cost (400 `regex construction fuel exhausted`): every kept
+//      `pattern` in the request shares one compile budget, so a request with
+//      ~160 tools carrying a 1.6 KB alternation each fails at tools[146] even
+//      though no single pattern is invalid. The budget below is enforced
+//      across the whole request through the shared `stats` object the Codex
+//      executor already passes to every tool.
 
 // `\p{...}` / `\P{...}` with an odd number of preceding backslashes — an even
 // count means the backslash itself is escaped, so `\\p{Cc}` is a literal "p".
@@ -27,6 +38,53 @@ const UNICODE_PROPERTY_ESCAPE = /(^|[^\\])(\\\\)*\\[pP]\{/;
 
 export function hasUnicodePropertyEscape(pattern) {
   return typeof pattern === "string" && UNICODE_PROPERTY_ESCAPE.test(pattern);
+}
+
+// Total characters of `pattern` Codex may compile per request. Measured live:
+// ~234 KB of heavy alternations still passes, ~256 KB fails at tools[146], and
+// 120 KB of trivial patterns passes — so this sits well under the observed
+// failure point while leaving ordinary agent payloads (150 tools x short
+// patterns) untouched.
+export const MAX_PATTERN_CHARS_PER_REQUEST = 96_000;
+
+// Constructs Codex's regex engine refuses to compile (each verified live with
+// a 400 `regex parse error`): look-around `(?= (?! (?<= (?<!`, backreferences
+// `\1`-`\9` and `\k<name>`, atomic groups `(?>`, comment groups `(?#...)` and
+// `\K`. Accepted live: inline flags `(?i)`, named groups `(?P<x>)`/`(?<x>)`,
+// possessive quantifiers and plain escapes.
+export function hasUnsupportedRegexSyntax(pattern) {
+  if (typeof pattern !== "string") return false;
+  for (let i = 0; i < pattern.length; i++) {
+    const char = pattern[i];
+    if (char === "\\") {
+      const next = pattern[i + 1];
+      if (next === undefined) return true; // dangling escape
+      if (next === "\\") { i++; continue; } // escaped backslash, not a reference
+      if (next >= "1" && next <= "9") return true; // backreference \1..\9
+      if (next === "k" && pattern[i + 2] === "<") return true; // \k<name>
+      if (next === "K") return true; // \K
+      i++; // consume the escaped character (\d, \w, ...)
+      continue;
+    }
+    if (char === "(" && pattern[i + 1] === "?") {
+      const marker = pattern[i + 2];
+      if (marker === "=" || marker === "!" || marker === ">" || marker === "#") return true;
+      if (marker === "<" && (pattern[i + 3] === "=" || pattern[i + 3] === "!")) return true;
+    }
+  }
+  return false;
+}
+
+// Decide whether a `pattern` survives this request, accounting for the shared
+// per-request budget held on `stats` (the Codex executor reuses one object for
+// every tool in the body).
+function shouldKeepPattern(value, stats) {
+  if (typeof value !== "string") return true; // not our call; leave it alone
+  if (hasUnicodePropertyEscape(value) || hasUnsupportedRegexSyntax(value)) return false;
+  const used = typeof stats.patternChars === "number" ? stats.patternChars : 0;
+  if (used + value.length > MAX_PATTERN_CHARS_PER_REQUEST) return false;
+  stats.patternChars = used + value.length;
+  return true;
 }
 
 // Copy-on-write walk: returns the original reference when nothing changed, so
@@ -46,7 +104,8 @@ function stripNode(node, stats) {
   let changed = false;
   const next = { ...node };
   for (const [key, value] of Object.entries(node)) {
-    if (key === "uniqueItems" || key === "not" || (key === "pattern" && hasUnicodePropertyEscape(value))) {
+    if (key === "uniqueItems" || key === "not" ||
+        (key === "pattern" && !shouldKeepPattern(value, stats))) {
       stats.removed++;
       changed = true;
       delete next[key];
