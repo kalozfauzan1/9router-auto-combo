@@ -16,10 +16,10 @@
 // somewhere that accepts it (#3922).
 //
 // Scope guardrail (#3667): this is NOT a global schema sanitizer. Providers
-// that do support `\p{...}` keep the constraint untouched — the strip runs only
-// on the Codex dispatch path, and only on `pattern` strings that actually
-// contain a property escape. Everything else in the schema (including valid
-// patterns) passes through byte-identical.
+// that support these constraints keep them untouched. On the Codex dispatch
+// path, strip Unicode-property `pattern` strings and the unsupported keywords
+// `uniqueItems` and `not`. Walk `properties`, `$defs`, and `definitions` as
+// schema maps, not as keyword objects. Preserve `default` and `enum` verbatim.
 
 // `\p{...}` / `\P{...}` with an odd number of preceding backslashes — an even
 // count means the backslash itself is escaped, so `\\p{Cc}` is a literal "p".
@@ -31,9 +31,6 @@ export function hasUnicodePropertyEscape(pattern) {
 
 // Copy-on-write walk: returns the original reference when nothing changed, so
 // untouched schemas keep object identity and callers can cheaply detect a no-op.
-// `properties` is special-cased because its keys are arbitrary property *names*
-// (which may themselves be "pattern" or "properties") and must never be read as
-// schema keywords; every other key recurses as an ordinary schema node.
 function stripNode(node, stats) {
   if (Array.isArray(node)) {
     let changed = false;
@@ -47,23 +44,26 @@ function stripNode(node, stats) {
   if (!node || typeof node !== "object") return node;
 
   let changed = false;
-  const next = {};
+  const next = { ...node };
   for (const [key, value] of Object.entries(node)) {
-    if (key === "pattern" && hasUnicodePropertyEscape(value)) {
+    if (key === "uniqueItems" || key === "not" || (key === "pattern" && hasUnicodePropertyEscape(value))) {
       stats.removed++;
       changed = true;
+      delete next[key];
       continue;
     }
-    if (key === "properties" && value && typeof value === "object" && !Array.isArray(value)) {
-      let propsChanged = false;
-      const props = {};
-      for (const [propName, propSchema] of Object.entries(value)) {
-        const cleaned = stripNode(propSchema, stats);
-        if (cleaned !== propSchema) propsChanged = true;
-        props[propName] = cleaned;
+    if (key === "default" || key === "enum") continue;
+    if ((key === "properties" || key === "$defs" || key === "definitions") &&
+        value && typeof value === "object" && !Array.isArray(value)) {
+      let schemas = value;
+      for (const [name, schema] of Object.entries(value)) {
+        const cleaned = stripNode(schema, stats);
+        if (cleaned === schema) continue;
+        if (schemas === value) schemas = { ...value };
+        schemas[name] = cleaned;
       }
-      if (propsChanged) changed = true;
-      next[key] = propsChanged ? props : value;
+      if (schemas !== value) changed = true;
+      next[key] = schemas;
       continue;
     }
     const cleaned = stripNode(value, stats);
@@ -73,7 +73,7 @@ function stripNode(node, stats) {
   return changed ? next : node;
 }
 
-// Remove only the `pattern` constraints Codex's validator rejects.
+// Remove tool schema constraints Codex's validator rejects.
 // Returns the same reference when the schema is already compatible.
 export function stripCodexUnsupportedPatterns(schema, stats = { removed: 0 }) {
   return stripNode(schema, stats);

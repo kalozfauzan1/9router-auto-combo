@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CodexExecutor } from "../../open-sse/executors/codex.js";
+import { stripCodexUnsupportedPatterns } from "../../open-sse/utils/codexToolSchema.js";
 
 function normalizeTools(tools) {
   const executor = new CodexExecutor();
@@ -172,6 +173,51 @@ describe("CodexExecutor tool normalization", () => {
     expect(sourceParameters.properties.artifact.properties.name.pattern).toBe(unicodePattern);
   });
 
+  it("strips uniqueItems and not from dispatched schemas without removing like-named properties", () => {
+    const not = { type: "string" };
+    const uniqueItems = { type: "boolean" };
+    const parameters = {
+      type: "object",
+      not: { required: ["not"] },
+      properties: {
+        tags: { type: "array", items: { type: "string" }, uniqueItems: true },
+        not,
+        uniqueItems,
+      },
+    };
+    const [tool] = normalizeTools([{ type: "function", name: "probe", parameters }]);
+
+    expect(tool.name).toBe("probe");
+    expect(tool.parameters).not.toHaveProperty("not");
+    expect(tool.parameters.properties.tags).toEqual({ type: "array", items: { type: "string" } });
+    expect(tool.parameters.properties.not).toBe(not);
+    expect(tool.parameters.properties.uniqueItems).toBe(uniqueItems);
+    expect(parameters.not).toEqual({ required: ["not"] });
+    expect(parameters.properties.tags.uniqueItems).toBe(true);
+  });
+
+  it("cleans definition schemas without reading map names or literal values as keywords", () => {
+    const pattern = { type: "string", pattern: "^[a-z]+$" };
+    const literal = { uniqueItems: true, not: { pattern: "\\p{L}" } };
+    const parameters = {
+      type: "object",
+      properties: { pattern },
+      $defs: { uniqueItems: { type: "array", uniqueItems: false } },
+      definitions: { not: { type: "string", not: { const: "blocked" } } },
+      default: literal,
+      enum: [literal],
+    };
+    const stats = { removed: 0 };
+    const cleaned = stripCodexUnsupportedPatterns(parameters, stats);
+
+    expect(cleaned.$defs).toEqual({ uniqueItems: { type: "array" } });
+    expect(cleaned.definitions).toEqual({ not: { type: "string" } });
+    expect(cleaned.properties.pattern).toBe(pattern);
+    expect(cleaned.default).toBe(literal);
+    expect(cleaned.enum).toBe(parameters.enum);
+    expect(stats.removed).toBe(2);
+  });
+
   it("keeps escaped literal property text and schema identity when no strip is needed", () => {
     const parameters = {
       type: "object",
@@ -182,6 +228,7 @@ describe("CodexExecutor tool normalization", () => {
     };
     const tools = normalizeTools([{ type: "function", name: "probe", parameters }]);
 
+    expect(stripCodexUnsupportedPatterns(parameters)).toBe(parameters);
     expect(tools[0].parameters).toBe(parameters);
     expect(tools[0].parameters.properties.literal.pattern).toBe("^\\\\p{Cc}$");
   });
