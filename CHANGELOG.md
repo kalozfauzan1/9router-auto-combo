@@ -18,6 +18,28 @@
 - **Combos (auto/smart)**: auth/config errors (401/403) stop without fallback; open circuits are never retried (503 when all cooling); failed-but-expired models are probe-only (never retried on the main path, even with no LKGP) so a request and its recovery probe never hit the same model; when every circuit is expired the guarded probe still runs (pool-wide single-probe lock shared by auto/smart) and the current request returns 503 so the pool can recover; never-failed/promoted higher ranks are promoted ahead of LKGP; LKGP promotion is rank-aware and transactional (a lower-ranked success cannot clobber a higher-ranked probe success); failure counters update atomically under concurrency; candidate routing requires membership in registered/enabled/static/custom/alias or an injected live-discovered catalog (mistyped ranked IDs excluded, disconnected custom/alias targets excluded); recovery probes send a sanitized minimal ping (no user prompt/tools, tiny token bound incl. Gemini/Antigravity `generationConfig.maxOutputTokens`); rank `PUT` is all-or-nothing with strict key validation (trim, non-empty provider/model around the first slash) returning 400 without mutating; dashboard uses the guarded ranks candidate list, shows an error with editing disabled on load failure, and rolls back optimistic edits on failure
 - **Docker**: `docker-compose.yml` `.env` is optional and `DOCKER.md` documents `cp .env.example .env`
 - **Combos (auto/smart)**: score-rank candidates and routing membership now include the live Kilo gateway catalog (Kilo Code proxies the OpenRouter catalog, so dynamic models beyond the 8 static registry entries are listed under `kc/`/`kgw/` without manually adding each one); the live fetch is SWR-cached and fail-open to the static list, and `/v1/models` advertises the union of live + curated static entries. The rank table also gains a substring filter for long catalogs.
+# v0.5.131 (2026-12-09)
+
+## Features
+- **Claude**: ride the Claude Code TLS wire to first-party Anthropic — replay the captured ClientHello and handshake through wreq-js and write request headers in Claude Code's order and casing, falling back to the native path while wreq-js loads or when a TLS-inspecting proxy makes the handshake fail; bump wreq-js to 3.3.0 and reinstall a runtime copy below the declared floor instead of importing it.
+- **xAI**: add Grok speech synthesis and file transcription.
+- **Search**: add the Desearch web search provider.
+
+## Fixes
+- **Claude**: keep signed thinking across turns and signature format changes — recognise the CAIS/CAQS envelope, stop dropping signed-but-textless blocks Anthropic accepts, remember signatures issued through the gateway so a future format replays without a code change, keep signed thinking server-side for clients that only receive reasoning text, and resend once without restored blocks when Anthropic rejects them.
+- **OpenDesign Go**: lift the chat-lane reasoning alias so `delta.reasoning` reaches OpenAI-shaped clients as thinking, matching the Responses lane.
+- **Codex**: strip the unsupported `uniqueItems` tool schema keyword on dispatch; return image token usage in JSON, the final streaming done event and binary response headers.
+- **Muse Web**: seed `__Host-` cookies host-only so Chrome stops rejecting the whole `addCookies()` batch with "Invalid cookie fields".
+- **Mistral**: route Vibe-scoped keys through `metadata.call_source = "vibe_code"` so requests bill against `vibe_budget` instead of failing with HTTP 402 once `api_budget` is exhausted.
+- **Tailscale**: probe the daemon with `execFileSync` so pgrep no longer matches its own `/bin/sh` wrapper on dash systems, restoring Enable and the watchdog.
+- **TTS**: fall back to `ttsConfig.models` and forward the body voice for config-driven providers such as Fish Audio, and clear the unavailable account state after a successful speech request.
+- **STT**: use the Gemini Live `BidiGenerateContent` wire protocol for audio uploads — stream PCM as `realtimeInput.audio`, wait for the `setupComplete` ack, close with `audioStreamEnd`, and register `gemini-3.5-transcribe-live` with TEXT response modality.
+- **HuggingFace**: send fal's own JSON through the Inference Providers router for `fal-ai` paths while self-hosted endpoints keep the legacy `{ inputs }` payload and binary reply.
+- **Kiro**: send `TokenType` in catalog refresh for API-key and external-IdP credentials so the live catalog populates instead of falling back to the static one.
+- **Capabilities**: GLM-5.4 accepts image, video and document input; honor the capabilities a user declares for a custom model by reading the `customModels` kv scope server-side and applying only explicit booleans.
+- **Models**: show registered custom models in typed pickers by filtering the catalog and registrations by the requested kind before deduplicating.
+- **Fallback**: back off on provider quota wording the rules table missed — `rate_limit_exceeded`, tokens/requests per minute and "exceeded your current quota" now lock the model and skip the throttled member instead of retrying it for the whole quota window.
+- **Proxy**: cap keep-alive and replay stale sockets on the proxy dispatcher.
 
 # v0.5.128 (2026-12-05)
 

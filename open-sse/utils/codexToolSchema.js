@@ -1,15 +1,10 @@
 // Codex-specific tool JSON Schema compatibility.
 //
-// `https://chatgpt.com/backend-api/codex/responses` validates every function
-// tool's `parameters` with a regex engine that does not implement Unicode
-// property escapes. A `pattern` such as
-//
-//   "^(?!__.*__$)[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\"\\\\./\\[\\]]{1,200}$"
-//
-// is a perfectly valid ECMAScript `u`-mode regex, but Codex answers
-//
-//   400 Invalid schema for function 'Artifact': '^\p{Cc}...' is not a 'regex'
-//   param: tools[0].parameters
+// `https://chatgpt.com/backend-api/codex/responses` rejects certain valid JSON
+// Schema keywords/patterns:
+// - `pattern` values using Unicode property escapes (`\p{...}` / `\P{...}`),
+//   which fail Codex's regex engine with 400 Invalid schema ... is not a 'regex'
+// - `uniqueItems`, which Codex's schema validator rejects
 //
 // The request is deterministically malformed for this provider, so every
 // account fails identically and the combo pays a full failover before landing
@@ -89,6 +84,10 @@ function shouldKeepPattern(value, stats) {
 
 // Copy-on-write walk: returns the original reference when nothing changed, so
 // untouched schemas keep object identity and callers can cheaply detect a no-op.
+// `properties`, `$defs`, and `definitions` are schema maps whose keys are
+// arbitrary names (which may themselves be "pattern" or "uniqueItems") and must
+// not be read as schema keywords; `default` and `enum` hold literal data and are
+// preserved verbatim without recursion. Every other key recurses as a schema node.
 function stripNode(node, stats) {
   if (Array.isArray(node)) {
     let changed = false;
