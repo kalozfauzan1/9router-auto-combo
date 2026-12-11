@@ -47,22 +47,29 @@ export const MAX_PATTERN_CHARS_PER_REQUEST = 96_000;
 // a 400 `regex parse error`): look-around `(?= (?! (?<= (?<!`, backreferences
 // `\1`-`\9` and `\k<name>`, atomic groups `(?>`, comment groups `(?#...)` and
 // `\K`. Accepted live: inline flags `(?i)`, named groups `(?P<x>)`/`(?<x>)`,
-// possessive quantifiers and plain escapes.
+// possessive quantifiers and plain escapes. Inside a character class `[...]`
+// every one of those is literal text, not syntax, so the class is tracked and
+// nothing in it is treated as unsupported (upstream `hasLookaround` behaviour).
 export function hasUnsupportedRegexSyntax(pattern) {
   if (typeof pattern !== "string") return false;
+  let inCharacterClass = false;
   for (let i = 0; i < pattern.length; i++) {
     const char = pattern[i];
     if (char === "\\") {
       const next = pattern[i + 1];
       if (next === undefined) return true; // dangling escape
       if (next === "\\") { i++; continue; } // escaped backslash, not a reference
-      if (next >= "1" && next <= "9") return true; // backreference \1..\9
-      if (next === "k" && pattern[i + 2] === "<") return true; // \k<name>
-      if (next === "K") return true; // \K
+      if (!inCharacterClass) {
+        if (next >= "1" && next <= "9") return true; // backreference \1..\9
+        if (next === "k" && pattern[i + 2] === "<") return true; // \k<name>
+        if (next === "K") return true; // \K
+      }
       i++; // consume the escaped character (\d, \w, ...)
       continue;
     }
-    if (char === "(" && pattern[i + 1] === "?") {
+    if (char === "[") { inCharacterClass = true; continue; }
+    if (char === "]") { inCharacterClass = false; continue; }
+    if (!inCharacterClass && char === "(" && pattern[i + 1] === "?") {
       const marker = pattern[i + 2];
       if (marker === "=" || marker === "!" || marker === ">" || marker === "#") return true;
       if (marker === "<" && (pattern[i + 3] === "=" || pattern[i + 3] === "!")) return true;
