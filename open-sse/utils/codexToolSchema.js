@@ -4,6 +4,7 @@
 // Schema keywords/patterns:
 // - `pattern` values using Unicode property escapes (`\p{...}` / `\P{...}`),
 //   which fail Codex's regex engine with 400 Invalid schema ... is not a 'regex'
+// - `pattern` values using lookahead or lookbehind (#6040)
 // - `uniqueItems`, which Codex's schema validator rejects
 //
 // The request is deterministically malformed for this provider, so every
