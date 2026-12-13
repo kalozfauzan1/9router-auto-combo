@@ -10,6 +10,9 @@ import {
 } from "../config/runtimeConfig.js";
 import { dbg } from "./debugLog.js";
 import { normalizeString, normalizeProxyUrl, resolveEffectiveProxyUrl } from "./proxyResolution.js";
+// cursor.js (v0.6.2 AgentService strict-proxy) imports this from here; the
+// implementation lives in proxyResolution.js so both paths share one source.
+export { resolveConnectionProxyUrl } from "./proxyResolution.js";
 import { ensureClaudeCliVersion, applyClaudeCliVersion } from "./claudeCliVersion.js";
 
 const CLAUDE_UA_PROBE = /claude-cli\/\d/;
