@@ -18,6 +18,27 @@
 - **Combos (auto/smart)**: auth/config errors (401/403) stop without fallback; open circuits are never retried (503 when all cooling); failed-but-expired models are probe-only (never retried on the main path, even with no LKGP) so a request and its recovery probe never hit the same model; when every circuit is expired the guarded probe still runs (pool-wide single-probe lock shared by auto/smart) and the current request returns 503 so the pool can recover; never-failed/promoted higher ranks are promoted ahead of LKGP; LKGP promotion is rank-aware and transactional (a lower-ranked success cannot clobber a higher-ranked probe success); failure counters update atomically under concurrency; candidate routing requires membership in registered/enabled/static/custom/alias or an injected live-discovered catalog (mistyped ranked IDs excluded, disconnected custom/alias targets excluded); recovery probes send a sanitized minimal ping (no user prompt/tools, tiny token bound incl. Gemini/Antigravity `generationConfig.maxOutputTokens`); rank `PUT` is all-or-nothing with strict key validation (trim, non-empty provider/model around the first slash) returning 400 without mutating; dashboard uses the guarded ranks candidate list, shows an error with editing disabled on load failure, and rolls back optimistic edits on failure
 - **Docker**: `docker-compose.yml` `.env` is optional and `DOCKER.md` documents `cp .env.example .env`
 - **Combos (auto/smart)**: score-rank candidates and routing membership now include the live Kilo gateway catalog (Kilo Code proxies the OpenRouter catalog, so dynamic models beyond the 8 static registry entries are listed under `kc/`/`kgw/` without manually adding each one); the live fetch is SWR-cached and fail-open to the static list, and `/v1/models` advertises the union of live + curated static entries. The rank table also gains a substring filter for long catalogs.
+# v0.6.2 (2026-12-13)
+
+## Features
+- **Cursor**: route AgentService streams through the configured HTTP proxy, support IDE session import on macOS and refresh eligible sessions automatically. Add Grok 4.7, 4.6, 4.5, 4 and 3, plus Grok Composer 2.5 and 2.
+- **Codex**: add GPT 6.3 Astra (`gpt-6.3-astra`) and its extended-context variant (`gpt-6.3-astra[1m]`), and update the Codex client version to 0.177.1 for model access.
+- **ChatGPT**: add a preview provider (`cgt`) for ChatGPT plans, separate from Codex and ChatGPT Web, with browser sign-in and one automatic retry if authorization fails with `invalid_grant`.
+- **Google AI Plan**: show the shared monthly allowance in Usage, including remaining quota and reset times for supported models.
+- **OpenDesign Go**: add device-code sign-in alongside API keys and let users enter a Control Key and Workspace ID directly on the quota card.
+- **MiniMax (China)**: add `MiniMax-M3.1-Flash`.
+
+## Fixes
+- **Codex**: keep queued requests eligible for failover for up to four minutes so an overload after a long wait no longer produces an empty HTTP 200 response.
+- **Pricing**: add rates for GPT 6.3 Astra and correct zero-cost estimates for GPT 6.2 Astra and Sol, including the pricing tier above 272K input tokens.
+- **Google AI Plan**: handle sign-in callbacks on the server, avoid repeated consent prompts and show authorization errors instead of a success page. An unsupported per-user quota check no longer marks a valid connection as failed.
+- **Antigravity**: request a Cloud Code project when an account has none and use the returned project ID to avoid first-use 403 errors.
+- **Kimi**: validate and route Moonshot Platform API keys through `api.moonshot.ai` instead of the Kimi Code endpoint, which rejected them with 401.
+- **Kiro**: translate OpenAI reasoning effort into a thinking budget for Claude models while preserving explicit Kiro settings and native GPT reasoning options.
+- **Ollama**: preserve accented text, CJK characters and emoji when a UTF-8 character spans two streaming chunks.
+- **Cursor**: report AgentService authentication errors instead of returning an empty reply.
+- **Dashboard**: remove the empty column from CLI tool cards, align sidebar spacing, simplify the total cost display and hide pagination on single-page quota lists.
+
 # v0.6.1 (2026-12-11)
 
 ## Features

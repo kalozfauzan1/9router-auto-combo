@@ -218,8 +218,11 @@ function shouldBypassMitmDns(url) {
 }
 
 // ISP DPI (VN → api.anthropic.com) RSTs Node's default TLS ClientHello curve
-// list; a single curve rewrites the fingerprint enough to pass. Empirically:
-// default agent = ECONNRESET 100%, X25519 = through 100%.
+// list — Node 22 / OpenSSL 3.6 send the PQ-hybrid X25519MLKEM768 group by
+// default, and a single classical curve rewrites the fingerprint enough to
+// pass. Empirically: default agent = ECONNRESET 100%, X25519 = through 100%.
+// (Upstream's fallback list X25519:P-256:P-384 is available via the env var
+// if a server rejects X25519-only.)
 const TLS_ECDH_CURVE = process.env.NINEROUTER_TLS_ECDH_CURVE || "X25519";
 
 // autoSelectFamilyAttemptTimeout = happy eyeballs (RFC 8305): race both address
