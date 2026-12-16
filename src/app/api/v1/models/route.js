@@ -1,4 +1,4 @@
-import { PROVIDER_MODELS, PROVIDER_ID_TO_ALIAS, getModelKind } from "@/shared/constants/models";
+import { PROVIDER_MODELS, PROVIDER_ID_TO_ALIAS, getModelKind, getModelsByProviderId } from "@/shared/constants/models";
 import {
   ALIAS_TO_ID,
   AI_PROVIDERS,
@@ -227,7 +227,19 @@ const LIVE_MODEL_RESOLVERS = {
   commandcode: async () => {
     const result = await resolveCommandCodeModels();
     if (!result?.models?.length) return null;
-    return { models: result.models.map(({ id, name }) => ({ id, name })) };
+    // The client catalog is chat-only: the TypeSafe decision models (Jev) live on
+    // /provider/v1/systemone and are never listed there, so carry the static
+    // System One rows alongside the live chat rows (with their kind, or the live
+    // kind map would read them as LLM and hide them from the System One view).
+    const systemoneModels = getModelsByProviderId("commandcode")
+      .filter((m) => m?.kind === "systemone")
+      .map(({ id, name, kind }) => ({ id, name, kind }));
+    return {
+      models: [
+        ...systemoneModels,
+        ...result.models.map(({ id, name }) => ({ id, name })),
+      ],
+    };
   },
 };
 

@@ -1,6 +1,7 @@
 # Unreleased
 
 ## Features
+- **Command Code**: register the TypeSafe System One decision models `typesafe/jev` and `typesafe/jev-1.14.0` as `kind: systemone` models and route `POST /v1/systemone` through the Provider API (`https://api.commandcode.ai/provider/v1/systemone`, bearer auth, native TypeSafe shape); the live chat catalog is chat-only, so the static System One rows are carried alongside it in `GET /v1/models` (with their kind, so the LLM view stays clean) while the dashboard's built-in model card already reads them from the registry.
 - **Relay**: per-provider + per-model last-known-good relay (LKGP) with per-class relay health cooldowns — transient 30s→5m, IP quarantine 30m→1h, credential 30m — and identity rejects ("free tier can only be used from within OpenCode") no longer penalize the relay; the provider page gains an independent "Relay LKGP" toggle (with the last-known-good relay and the number of cooling relays) and the new `GET`/`DELETE /api/models/relay-health` endpoint exposes the LKGP map, the relay health, and the cooldown state
 
 ## Fixes

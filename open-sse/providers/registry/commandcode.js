@@ -59,7 +59,15 @@ export default {
     { id: "nvidia/nemotron-3-ultra-550b-a55b", name: "Nemotron 3 Ultra" },
     { id: "google/gemini-4-carbon", name: "Gemini 4 Carbon" },
     { id: "claude-fable-5-2", name: "Claude Fable 5.2" },
+    // System One (Jev) decision models — native /provider/v1/systemone endpoint,
+    // same TypeSafe shape as the OpenCode/OpenRouter Jev lanes (see docs/provider).
+    { id: "typesafe/jev", name: "Jev", kind: "systemone" },
+    { id: "typesafe/jev-1.14.0", name: "Jev 1.14.0", kind: "systemone" },
   ],
+  serviceKinds: ["llm", "systemone"],
+  systemoneConfig: {
+    baseUrl: "https://api.commandcode.ai/provider/v1/systemone",
+  },
   passthroughModels: true,
   features: {
     usage: true,
